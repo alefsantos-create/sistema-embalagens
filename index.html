@@ -1574,16 +1574,11 @@ async function fbFind(path,id){
 }
 
 async function findActiveCarimboRequestForExecutor(matricula,excludeId=''){
- const normalized=fbNorm(matricula),key=fbCode(normalized);if(!key)return null;
- const candidates=new Set([normalized,key]);if(/^\d+$/.test(key))candidates.add(Number(key));
- const rows=new Map();
- try{
-  for(const candidate of candidates){const snap=await FB.ref('requests').orderByChild('executorMatricula').equalTo(candidate).once('value');Object.entries(snap.val()||{}).forEach(([id,row])=>rows.set(id,row));}
- }catch(error){
-  // Compatibilidade com bancos sem índice executorMatricula: consulta de segurança somente ao iniciar.
-  const all=await fbRead('requests');Object.entries(all||{}).forEach(([id,row])=>rows.set(id,row));
- }
- const match=[...rows.entries()].find(([id,row])=>String(id)!==String(excludeId)&&row&&row.status==='em-execucao'&&fbCode(row.executorMatricula)===key);
+ const key=fbCode(matricula);if(!key)return null;
+ // Varredura integral intencional: orderByChild/equalTo pode deixar passar matrículas
+ // antigas gravadas como número, texto com zeros à esquerda ou com espaços.
+ const all=await fbRead('requests');
+ const match=Object.entries(all||{}).find(([id,row])=>String(id)!==String(excludeId)&&row&&row.status==='em-execucao'&&fbCode(row.executorMatricula)===key);
  return match?{id:match[0],row:match[1]}:null;
 }
 async function acquireCarimboExecutorLock(matricula,requestId,employee){
@@ -2432,7 +2427,7 @@ function showLabelRequestAlert(items){
  if(!me||!canReceiveLabelRequestAlerts()||!hasExplicitPerm('solicitacaoalerta')||!can('painel')||!items?.length||!notificationsMayDisplay())return;
  let b=$('labelRequestAlert');if(!b)return;
  let x=items[items.length-1],count=items.length;
- b.innerHTML=`<div><b>🏷️ ${count===1?'Nova etiqueta solicitada':count+' novas etiquetas solicitadas'}</b><span>#${String(x.number||0).padStart(4,'0')} • ${escHtml(x.code||'')} — ${escHtml(x.productName||'')}</span><small>${escHtml(x.quantity||0)} ${escHtml(x.unit||'UN')} • solicitante ${escHtml(x.requesterMatricula||'-')}${x.requesterName?' — '+escHtml(x.requesterName):''}</small></div><button class="btn" onclick="openLabelRequestsFromAlert()">VER ETIQUETAS</button>`;
+ b.innerHTML=`<div><b>🏷️ ${count===1?'Nova etiqueta solicitada':count+' novas etiquetas solicitadas'}</b><span>#${String(x.number||0).padStart(4,'0')} • ${escHtml(x.code||'')} — ${escHtml(x.productName||'')}</span><small>${shouldHidePackageQuantity(x)?'Quantidade oculta até iniciar':escHtml(x.quantity||0)+' '+escHtml(x.unit||'UN')} • solicitante ${escHtml(x.requesterMatricula||'-')}${x.requesterName?' — '+escHtml(x.requesterName):''}</small></div><button class="btn" onclick="openLabelRequestsFromAlert()">VER ETIQUETAS</button>`;
  b.classList.remove('hidden');
  if(labelRequestAlertTimer)clearTimeout(labelRequestAlertTimer);
  labelRequestAlertTimer=setTimeout(hideLabelRequestAlert,Math.max(5,Number(appSettings.labelRequestAlertVisibleSeconds||30))*1000)
@@ -2699,8 +2694,8 @@ function oldestWaitingCarimbo(){return requests.filter(x=>x.status==='aguardando
 function carimboStartAllowed(x){if(!x||x.status!=='aguardando'||String(x.requestType||'embalagem').toLowerCase()!=='embalagem'||x.isReprocess===true||appSettings.carimboFifoEnabled===false)return true;let first=oldestWaitingCarimbo();return !first||String(first.id)===String(x.id)}
 function carimboQueueMessage(x){if(carimboStartAllowed(x))return '';let first=oldestWaitingCarimbo();if(!first)return 'Aguardando o pacote anterior ser iniciado.';return first.isReturnReplacement===true?`Existe uma reposição de devolução aguardando. Inicie primeiro a solicitação #${String(first.number).padStart(4,'0')}.`:first.isPriority===true?`Existe uma prioridade aguardando. Inicie primeiro a solicitação #${String(first.number).padStart(4,'0')}.`:`Aguardando a solicitação de pacote #${String(first.number).padStart(4,'0')} ser iniciada.`}
 
-function isPackageRequest(x){const type=String(x?.requestType||'embalagem').toLowerCase();return type==='embalagem'||type==='pacote'}
-function shouldHidePackageQuantity(x){return appSettings.hidePackageQuantityUntilStart!==false&&me?.role!=='admin'&&isPackageRequest(x)&&!x?.startedAt}
+function isPackageRequest(x){const type=String(x?.requestType||'embalagem').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase();return ['embalagem','embalagens','pacote','pacotes','package','packages'].includes(type)}
+function shouldHidePackageQuantity(x){return $('painel')?.classList.contains('active')&&me?.role!=='admin'&&isPackageRequest(x)&&(!x?.startedAt||x?.status==='aguardando')}
 
 function dateKeyLocal(d){
     let y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');
