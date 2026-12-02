@@ -1,0 +1,5 @@
+node_modules/
+migracao-relatorio-*.json
+users-backup-*.json
+*service-account*.json
+*-firebase-adminsdk-*.json
