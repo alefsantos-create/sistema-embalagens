@@ -1,6 +1,0 @@
-{
-  "name": "embalagens-tools",
-  "private": true,
-  "description": "Migração dos usuários para o Firebase Authentication",
-  "dependencies": { "bcryptjs": "^2.4.3", "firebase-admin": "^12.7.0" }
-}

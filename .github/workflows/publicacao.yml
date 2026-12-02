@@ -51,7 +51,6 @@ jobs:
         run: |
           mkdir /tmp/site-pages
           cp index.html 404.html /tmp/site-pages/
-          cp -r css js /tmp/site-pages/
           touch /tmp/site-pages/.nojekyll
       - uses: actions/upload-pages-artifact@v4
         with:
