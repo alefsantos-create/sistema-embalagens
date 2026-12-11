@@ -2282,8 +2282,38 @@ function renderMultiRequestEmployeeSettings(){
  if(select){select.innerHTML='<option value="">Selecione um funcionário</option>'+employees.filter(e=>e&&e.active!==false).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'pt-BR')).map(e=>`<option value="${escHtml(String(e.matricula))}">${escHtml(e.name||'Funcionário')} • ${escHtml(e.matricula)}</option>`).join('');}
  if(box){const list=multiRequestAllowedMatriculas.map(mat=>employees.find(e=>fbCode(e.matricula)===fbCode(mat))||{matricula:mat,name:'Funcionário não localizado'});box.innerHTML=list.length?'<div class="permission-grid">'+list.map(e=>`<div class="permission-card"><span class="permission-text"><b>${escHtml(e.name||'Funcionário')}</b><small>Matrícula: ${escHtml(e.matricula)}</small></span><button type="button" class="btn cancel" onclick="removeMultiRequestEmployee('${String(e.matricula)}')">REMOVER</button></div>`).join('')+'</div>':'<span class="muted">Nenhum funcionário liberado. Todos seguem o limite padrão.</span>';}
 }
-function addMultiRequestEmployee(){const mat=String($('settingsMultiRequestEmployee')?.value||'').trim();if(!mat)return alert('Selecione um funcionário para liberar.');if(!multiRequestAllowedMatriculas.some(x=>fbCode(x)===fbCode(mat)))multiRequestAllowedMatriculas.push(mat);renderMultiRequestEmployeeSettings();}
-function removeMultiRequestEmployee(mat){multiRequestAllowedMatriculas=multiRequestAllowedMatriculas.filter(x=>fbCode(x)!==fbCode(mat));renderMultiRequestEmployeeSettings();}
+async function persistMultiRequestEmployeePermissions(nextList){
+ const clean=[...new Set((nextList||[]).map(x=>String(x).trim()).filter(Boolean))];
+ const msg=$('settingsMsg');
+ try{
+   if(msg)msg.textContent='Salvando liberação no banco de dados...';
+   // Grava diretamente no caminho da configuração para não depender do botão geral SALVAR CONFIGURAÇÕES.
+   await fbWrite('settings/multiRequestAllowedMatriculas',clean);
+   const saved=await fbRead('settings/multiRequestAllowedMatriculas');
+   const confirmed=Array.isArray(saved)?saved.map(String):[];
+   if(JSON.stringify([...confirmed].sort())!==JSON.stringify([...clean].sort()))throw new Error('O Firebase não confirmou a gravação da lista de funcionários liberados.');
+   multiRequestAllowedMatriculas=confirmed;
+   appSettings={...appSettings,multiRequestAllowedMatriculas:confirmed};
+   renderMultiRequestEmployeeSettings();
+   if(msg)msg.textContent='Liberação salva com sucesso. A autorização já está gravada.';
+   return true;
+ }catch(e){
+   if(msg)msg.textContent='Não foi possível salvar a liberação: '+(e.message||e);
+   alert('Não foi possível salvar a liberação do funcionário. Verifique a conexão e as permissões do Firebase.\n\n'+(e.message||e));
+   return false;
+ }
+}
+async function addMultiRequestEmployee(){
+ const mat=String($('settingsMultiRequestEmployee')?.value||'').trim();
+ if(!mat)return alert('Selecione um funcionário para liberar.');
+ if(multiRequestAllowedMatriculas.some(x=>fbCode(x)===fbCode(mat)))return alert('Este funcionário já está liberado.');
+ const next=[...multiRequestAllowedMatriculas,mat];
+ if(await persistMultiRequestEmployeePermissions(next)){const select=$('settingsMultiRequestEmployee');if(select)select.value='';}
+}
+async function removeMultiRequestEmployee(mat){
+ const next=multiRequestAllowedMatriculas.filter(x=>fbCode(x)!==fbCode(mat));
+ await persistMultiRequestEmployeePermissions(next);
+}
 function renderTimeSettings(){renderDashboardRefreshSettings();if(!employees.length)loadEmployees();multiRequestAllowedMatriculas=Array.isArray(appSettings.multiRequestAllowedMatriculas)?appSettings.multiRequestAllowedMatriculas.map(String):[];renderMultiRequestEmployeeSettings();if($('settingsRefresh'))$('settingsRefresh').value=appSettings.panelRefreshSeconds;if($('settingsLate'))$('settingsLate').value=appSettings.lateAlertMinutes;if($('settingsExecution'))$('settingsExecution').value=appSettings.executionAlertMinutes;if($('settingsReminderVisible'))$('settingsReminderVisible').value=appSettings.reminderVisibleMinutes||1;if($('settingsReminderRepeat'))$('settingsReminderRepeat').value=appSettings.reminderRepeatMinutes||5;if($('settingsTeamAlertVisible'))$('settingsTeamAlertVisible').value=appSettings.teamAlertVisibleSeconds||60;if($('settingsTeamAlertRepeat'))$('settingsTeamAlertRepeat').value=appSettings.teamAlertRepeatMinutes||5;if($('settingsReadyAlertVisible'))$('settingsReadyAlertVisible').value=appSettings.readyAlertVisibleSeconds||30;if($('settingsLabelRequestAlertVisible'))$('settingsLabelRequestAlertVisible').value=appSettings.labelRequestAlertVisibleSeconds||30;if($('settingsFifo'))$('settingsFifo').value=appSettings.carimboFifoEnabled===false?'false':'true';if($('settingsHidePackageQuantity'))$('settingsHidePackageQuantity').value=appSettings.hidePackageQuantityUntilStart===false?'false':'true';updateTimeLabels()}
 let panelAutoRefreshBusy=false,panelLastSignature='',panelLastRenderAt=0,panelLiveRefs=[],panelLiveMode='',panelLiveReady=false,panelLiveError=false,panelLiveGeneration=0,panelLiveBootstrapping=false,panelLiveMaps={},panelLiveQueryMaps={};
 function stopPanelDataListeners(resetError=true){
